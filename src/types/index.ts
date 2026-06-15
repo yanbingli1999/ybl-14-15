@@ -151,5 +151,32 @@ export interface AllStats {
   reputations: StatsReputation[];
 }
 
+export type TicketRewardType = 'extra_moves' | 'temporary_seal' | 'station_discount';
+
+export interface TicketReward {
+  type: TicketRewardType;
+  value: number;
+  description: string;
+}
+
+export interface TicketStep {
+  id: string;
+  candyType: CandyType;
+  stationId: string;
+  isLit: boolean;
+  reward?: TicketReward;
+}
+
+export interface CandyMemoryTicket {
+  id: string;
+  steps: TicketStep[];
+  currentStepIndex: number;
+  totalLitCount: number;
+  unlockedRewards: TicketReward[];
+  isComplete: boolean;
+  stationDiscountActive: boolean;
+  temporarySealCount: number;
+}
+
 export const BOARD_SIZE = 8;
 export const BASIC_CANDY_TYPES: CandyType[] = ['strawberry', 'lemon', 'mint', 'blueberry', 'grape'];

@@ -60,6 +60,16 @@ export const INITIAL_TRAIN: Train = {
   ],
 };
 
+export const TICKET_CONFIG = {
+  TICKET_LENGTH: 6,
+  REWARD_EVERY_STEPS: 2,
+  REWARDS: {
+    extra_moves: { min: 2, max: 5 },
+    temporary_seal: { min: 1, max: 2 },
+    station_discount: { min: 10, max: 30 },
+  },
+};
+
 export const GAME_CONFIG = {
   BOARD_SIZE,
   INITIAL_MOVES: 30,

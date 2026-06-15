@@ -8,6 +8,7 @@ import {
   DispatchResult,
   PlayerProfile,
   AllStats,
+  CandyMemoryTicket,
 } from '@/types';
 import {
   createInitialBoard,
@@ -29,6 +30,11 @@ import { loadCandiesToTrain, clearTrain } from '@/engine/loadingSystem';
 import { calculateDispatchResult } from '@/engine/dispatchSystem';
 import { generateOrder } from '@/engine/contractSystem';
 import {
+  generateTicket,
+  checkAndAdvanceTicket,
+  getActiveDiscount,
+} from '@/engine/ticketSystem';
+import {
   loadProfile,
   saveProfile,
   loadStats,
@@ -39,6 +45,12 @@ import {
   recordDispatchStats,
 } from '@/utils/storage';
 import { INITIAL_TRAIN, GAME_CONFIG, STATIONS } from '@/data/config';
+
+export interface TicketNotification {
+  id: string;
+  message: string;
+  type: 'reward' | 'reset' | 'seal' | 'complete' | 'lit';
+}
 
 interface GameStore {
   board: (Candy | null)[][];
@@ -53,6 +65,8 @@ interface GameStore {
   isAnimating: boolean;
   gamePhase: 'playing' | 'dispatching' | 'result' | 'gameover';
   dispatchResult: DispatchResult | null;
+  candyTicket: CandyMemoryTicket | null;
+  ticketNotifications: TicketNotification[];
   profile: PlayerProfile;
   stats: AllStats;
   showStats: boolean;
@@ -66,13 +80,20 @@ interface GameStore {
   setShowStats: (show: boolean) => void;
   closeResult: () => void;
   changeStation: (stationId: string) => void;
+  addTicketNotification: (notification: Omit<TicketNotification, 'id'>) => void;
+  clearTicketNotification: (id: string) => void;
   persist: () => void;
+}
+
+function generateNotificationId(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
 const useGameStore = create<GameStore>((set, get) => {
   const initialProfile = loadProfile();
   const initialStats = loadStats();
   const persisted = loadGameState(initialProfile);
+  const initialStationId = persisted?.currentStationId || initialProfile.unlockedStations[0] || 'candy-town';
 
   return {
     board: persisted?.board || createInitialBoard(),
@@ -83,13 +104,31 @@ const useGameStore = create<GameStore>((set, get) => {
     maxCombo: persisted?.maxCombo ?? 0,
     train: persisted?.train || JSON.parse(JSON.stringify(INITIAL_TRAIN)),
     currentOrder: persisted?.currentOrder,
-    currentStationId: persisted?.currentStationId || initialProfile.unlockedStations[0] || 'candy-town',
+    currentStationId: initialStationId,
     isAnimating: false,
     gamePhase: persisted?.gamePhase === 'result' ? 'playing' : (persisted?.gamePhase || 'playing'),
     dispatchResult: null,
+    candyTicket: persisted?.candyTicket || generateTicket(initialStationId),
+    ticketNotifications: [],
     profile: initialProfile,
     stats: initialStats,
     showStats: false,
+
+    addTicketNotification: (notification) => {
+      const id = generateNotificationId();
+      set(state => ({
+        ticketNotifications: [...state.ticketNotifications, { ...notification, id }],
+      }));
+      setTimeout(() => {
+        get().clearTicketNotification(id);
+      }, 2500);
+    },
+
+    clearTicketNotification: (id) => {
+      set(state => ({
+        ticketNotifications: state.ticketNotifications.filter(n => n.id !== id),
+      }));
+    },
 
     persist: () => {
       const s = get();
@@ -104,6 +143,7 @@ const useGameStore = create<GameStore>((set, get) => {
         maxCombo: s.maxCombo,
         gamePhase: s.gamePhase,
         dispatchResult: s.dispatchResult,
+        candyTicket: s.candyTicket,
       });
     },
 
@@ -244,12 +284,61 @@ const useGameStore = create<GameStore>((set, get) => {
 
         const newMaxCombo = Math.max(get().maxCombo, totalCombo);
 
+        let extraMovesGained = 0;
+        let updatedCandyTicket = get().candyTicket;
+
+        if (updatedCandyTicket) {
+          const oldComplete = updatedCandyTicket.isComplete;
+          const ticketResult = checkAndAdvanceTicket(
+            updatedCandyTicket,
+            candyCounts,
+            get().currentStationId
+          );
+          updatedCandyTicket = ticketResult.ticket;
+          extraMovesGained = ticketResult.extraMoves;
+
+          if (ticketResult.litStep) {
+            get().addTicketNotification({
+              message: '✓ 车票点亮！',
+              type: 'lit',
+            });
+          }
+
+          if (ticketResult.earnedReward) {
+            get().addTicketNotification({
+              message: `🎁 奖励: ${ticketResult.earnedReward.description}`,
+              type: 'reward',
+            });
+          }
+
+          if (ticketResult.sealConsumed) {
+            get().addTicketNotification({
+              message: '🛡️ 封签保护，未重置！',
+              type: 'seal',
+            });
+          } else if (ticketResult.wasReset) {
+            get().addTicketNotification({
+              message: '⚠️ 序列中断，进度重置！',
+              type: 'reset',
+            });
+          }
+
+          if (ticketResult.ticket.isComplete && !oldComplete) {
+            get().addTicketNotification({
+              message: '🎉 车票全部点亮！恭喜！',
+              type: 'complete',
+            });
+          }
+        }
+
         set(state => ({
           train: newTrain,
           score: state.score + totalScore,
           combo: totalCombo,
           maxCombo: newMaxCombo,
           isAnimating: false,
+          candyTicket: updatedCandyTicket,
+          moves: state.moves + extraMovesGained,
         }));
 
         get().persist();
@@ -264,11 +353,20 @@ const useGameStore = create<GameStore>((set, get) => {
     },
 
     dispatchTrain: () => {
-      const { train, currentOrder, profile, gamePhase, moves, maxCombo } = get();
+      const { train, currentOrder, profile, gamePhase, moves, maxCombo, candyTicket } = get();
 
       if (gamePhase !== 'playing' || !currentOrder) return;
 
-      const result = calculateDispatchResult(train, currentOrder);
+      let result = calculateDispatchResult(train, currentOrder);
+
+      const discount = getActiveDiscount(candyTicket);
+      if (discount > 0) {
+        const reducedPenalty = Math.floor(result.penalty * (1 - discount / 100));
+        result = {
+          ...result,
+          penalty: reducedPenalty,
+        };
+      }
 
       let newCoins = profile.coins + result.reward - result.penalty;
       newCoins = Math.max(0, newCoins);
@@ -312,6 +410,7 @@ const useGameStore = create<GameStore>((set, get) => {
     nextOrder: () => {
       const { currentStationId, profile } = get();
       const newOrder = generateOrder(currentStationId, profile.reputation);
+      const newTicket = generateTicket(currentStationId);
 
       set(state => ({
         train: clearTrain(state.train),
@@ -323,6 +422,7 @@ const useGameStore = create<GameStore>((set, get) => {
         moves: GAME_CONFIG.INITIAL_MOVES,
         combo: 0,
         maxCombo: 0,
+        candyTicket: newTicket,
       }));
 
       get().persist();
@@ -332,6 +432,7 @@ const useGameStore = create<GameStore>((set, get) => {
       const profile = loadProfile();
       const stationId = profile.unlockedStations[0] || 'candy-town';
       const order = generateOrder(stationId, profile.reputation);
+      const newTicket = generateTicket(stationId);
 
       set({
         board: createInitialBoard(),
@@ -346,6 +447,7 @@ const useGameStore = create<GameStore>((set, get) => {
         isAnimating: false,
         gamePhase: 'playing',
         dispatchResult: null,
+        candyTicket: newTicket,
         profile,
         stats: loadStats(),
       });
@@ -373,11 +475,13 @@ const useGameStore = create<GameStore>((set, get) => {
       if (!station || station.reputationRequired > profile.reputation) return;
 
       const newOrder = generateOrder(stationId, profile.reputation);
+      const newTicket = generateTicket(stationId);
 
       set(state => ({
         currentStationId: stationId,
         currentOrder: newOrder,
         train: clearTrain(state.train),
+        candyTicket: newTicket,
       }));
 
       get().persist();

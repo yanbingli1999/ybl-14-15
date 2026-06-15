@@ -9,12 +9,13 @@ import {
   Candy,
   Train,
   StationOrder,
-  Position,
   DispatchResult,
+  CandyMemoryTicket,
 } from '@/types';
 import { STATIONS, INITIAL_TRAIN, GAME_CONFIG } from '@/data/config';
 import { createInitialBoard } from '@/engine/matchEngine';
 import { generateOrder } from '@/engine/contractSystem';
+import { generateTicket } from '@/engine/ticketSystem';
 
 const STORAGE_KEYS = {
   PROFILE: 'candy-train-profile',
@@ -34,6 +35,7 @@ export interface PersistedGameState {
   maxCombo: number;
   gamePhase: 'playing' | 'dispatching' | 'result' | 'gameover';
   dispatchResult: DispatchResult | null;
+  candyTicket: CandyMemoryTicket | null;
   timestamp: number;
 }
 
@@ -72,6 +74,7 @@ export function loadGameState(profile: PlayerProfile): PersistedGameState | null
     maxCombo: 0,
     gamePhase: 'playing',
     dispatchResult: null,
+    candyTicket: generateTicket(stationId),
     timestamp: Date.now(),
   };
 }

@@ -2,16 +2,17 @@ import StatusBar from '@/components/StatusBar/StatusBar';
 import GameBoard from '@/components/Board/GameBoard';
 import TrainPanel from '@/components/Train/TrainPanel';
 import StationOrderPanel from '@/components/Station/StationOrderPanel';
+import CandyTicketPanel from '@/components/CandyTicketPanel/CandyTicketPanel';
 import StatsPanel from '@/components/StatsPanel/StatsPanel';
 import DispatchResultModal from '@/components/DispatchResultModal/DispatchResultModal';
 import GameOverModal from '@/components/GameOverModal/GameOverModal';
 import { getStationProgress } from '@/engine/contractSystem';
 import useGameStore from '@/store/useGameStore';
-import { Train, Candy } from 'lucide-react';
+import { Train, Candy, Ticket } from 'lucide-react';
 
 export default function Home() {
   const { profile } = useGameStore();
-  const { current, next, progress } = getStationProgress(profile.reputation);
+  const { next, progress } = getStationProgress(profile.reputation);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-amber-50 via-pink-50 to-purple-50">
@@ -69,6 +70,14 @@ export default function Home() {
 
             <div>
               <div className="mb-3 flex items-center gap-2 text-gray-600">
+                <Ticket className="w-5 h-5 text-amber-600" />
+                <span className="font-medium">糖果记忆车票</span>
+              </div>
+              <CandyTicketPanel />
+            </div>
+
+            <div>
+              <div className="mb-3 flex items-center gap-2 text-gray-600">
                 <span className="text-xl">📍</span>
                 <span className="font-medium">当前订单</span>
               </div>
@@ -86,6 +95,13 @@ export default function Home() {
             <li>• 匹配度高获得奖励，错装会被扣除罚金</li>
             <li>• 完成订单获得信誉，解锁更多车站</li>
             <li>• 4连消生成炸弹糖（范围消除），5连消生成彩虹糖（消除同色）</li>
+            <li className="pt-1 border-t border-gray-200/50">
+              <b className="text-amber-700">🎫 糖果记忆车票：</b>
+              按顺序消除「糖果+产地」组合点亮车票！
+            </li>
+            <li>• 连续点亮可获得 <b>额外步数、临时封签、车站折扣</b> 奖励</li>
+            <li>• 不匹配会重置进度，但已获得的奖励会保留</li>
+            <li>• <b>临时封签</b>可抵消一次重置，<b>车站折扣</b>减少发车罚金</li>
           </ul>
         </div>
 
